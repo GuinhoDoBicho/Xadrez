@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html lang="pt-br">
 <head>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-EH6NEVNTE4"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-EH6NEVNTE4');
+    </script>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>VAMOS JOGAR - Xadrez Inteligente</title>
@@ -100,16 +109,16 @@
     <div id="startModal" class="overlay">
         <div class="modal-content">
             <h2>DIFICULDADE REAL</h2>
-            <p>Agora a IA realmente pensa!</p>
-            <button onclick="startGame(1, 'Fácil')">Nível Fácil (Rápido)</button>
-            <button onclick="startGame(2, 'Normal')">Nível Normal (Equilibrado)</button>
-            <button onclick="startGame(3, 'Difícil')">Nível Difícil (Calculista)</button>
+            <p>Selecione o nível e tente vencer a IA!</p>
+            <button onclick="startGame(1, 'Fácil')">Nível Fácil</button>
+            <button onclick="startGame(2, 'Normal')">Nível Normal</button>
+            <button onclick="startGame(3, 'Difícil')">Nível Difícil</button>
         </div>
     </div>
 
     <div id="winModal" class="overlay" style="display:none">
         <div class="modal-content">
-            <h2 id="winTitle">🎉 PARABÉNS!</h2>
+            <h2 id="winTitle">🎉 VITÓRIA!</h2>
             <div id="modalText"></div>
             <button onclick="location.reload()">Jogar de Novo</button>
         </div>
@@ -151,7 +160,6 @@
             renderBoard();
         }
 
-        // --- MOTOR DE IA (MINIMAX COM ALPHA-BETA PRUNING) ---
         function evaluateBoard(currentBoard) {
             let total = 0;
             const boardData = currentBoard.board();
@@ -169,7 +177,6 @@
 
         function minimax(gameInstance, depth, alpha, beta, isMaximizing) {
             if (depth === 0) return -evaluateBoard(gameInstance);
-
             const moves = gameInstance.moves();
             if (isMaximizing) {
                 let bestVal = -9999;
@@ -198,10 +205,8 @@
             const moves = game.moves();
             let bestMove = null;
             let bestValue = -9999;
-
             for (let move of moves) {
                 game.move(move);
-                // A IA quer maximizar o valor dela (pretas)
                 let boardValue = minimax(game, difficultyDepth - 1, -10000, 10000, false);
                 game.undo();
                 if (boardValue > bestValue) {
@@ -212,7 +217,6 @@
             return bestMove;
         }
 
-        // --- INTERFACE E LOGICA ---
         function renderBoard() {
             boardEl.innerHTML = '';
             const state = game.board();
@@ -248,10 +252,7 @@
                 document.getElementById('status').innerText = "IA pensando...";
                 setTimeout(() => {
                     const aiMove = findBestMove();
-                    if (aiMove) {
-                        game.move(aiMove);
-                        playMoveSound();
-                    }
+                    if (aiMove) { game.move(aiMove); playMoveSound(); }
                     updateUI();
                     document.getElementById('status').innerText = "Sua vez";
                 }, 250);
@@ -263,7 +264,10 @@
 
         function updateUI() {
             renderBoard();
-            if (selectedSquare) document.querySelector(`[data-square="${selectedSquare}"]`).classList.add('selected');
+            if (selectedSquare) {
+                const el = document.querySelector(`[data-square="${selectedSquare}"]`);
+                if (el) el.classList.add('selected');
+            }
             checkStatus();
         }
 
@@ -281,16 +285,18 @@
                 clearInterval(timerInterval);
                 const winModal = document.getElementById('winModal');
                 const text = document.getElementById('modalText');
+                const title = document.getElementById('winTitle');
+                
                 if (game.in_checkmate()) {
                     if (game.turn() === 'b') {
-                        document.getElementById('winTitle').innerText = "🏆 VITÓRIA!";
-                        text.innerHTML = `<p>Você venceu a IA no nível ${difficultyDepth}!</p><p>Tempo: ${document.getElementById('timer').innerText}</p>`;
+                        title.innerText = "🏆 VITÓRIA!";
+                        text.innerHTML = `<p>Você venceu a IA!</p><p>Tempo: ${document.getElementById('timer').innerText}</p>`;
                     } else {
-                        document.getElementById('winTitle').innerText = "💀 DERROTA";
+                        title.innerText = "💀 DERROTA";
                         text.innerHTML = `<p>A IA te deu um xeque-mate!</p>`;
                     }
                 } else {
-                    document.getElementById('winTitle').innerText = "🤝 EMPATE";
+                    title.innerText = "🤝 EMPATE";
                     text.innerHTML = `<p>O jogo terminou empatado.</p>`;
                 }
                 winModal.style.display = 'flex';
