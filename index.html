@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VAMOS JOGAR - Xadrez Inteligente</title>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+
+    <style>
+        :root {
+            --bg-escuro: #1a252f;
+            --casa-clara: #ecf0f1;
+            --casa-escura: #7f8c8d;
+            --selecionado: #f1c40f;
+            --cor-botao: #27ae60;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background-color: var(--bg-escuro);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(8, 45px);
+            grid-template-rows: repeat(8, 45px);
+            border: 5px solid #34495e;
+            user-select: none;
+        }
+
+        @media (min-width: 600px) {
+            .board {
+                grid-template-columns: repeat(8, 65px);
+                grid-template-rows: repeat(8, 65px);
+            }
+        }
+
+        .square {
+            width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+            font-size: 35px; cursor: pointer;
+        }
+
+        .clara { background-color: var(--casa-clara); }
+        .escura { background-color: var(--casa-escura); }
+        .selected { background-color: var(--selecionado) !important; }
+
+        .piece.b { color: #000; }
+        .piece.w { color: #fff; text-shadow: 0 0 3px #000; }
+
+        .controls {
+            background: #34495e;
+            padding: 20px;
+            border-radius: 10px;
+            width: 260px;
+            text-align: center;
+            margin-top: 20px;
+        }
+
+        .timer-box { font-family: monospace; font-weight: bold; color: #e74c3c; font-size: 1.5rem; }
+
+        button {
+            width: 100%; padding: 12px; margin-top: 10px;
+            border-radius: 5px; border: none; font-weight: bold; 
+            cursor: pointer; background: var(--cor-botao); color: white;
+        }
+
+        .overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); z-index: 100;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        .modal-content {
+            background: white; color: #333; padding: 30px;
+            border-radius: 15px; text-align: center; max-width: 85%;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>VAMOS JOGAR</h1>
+
+    <div id="board" class="board"></div>
+
+    <div class="controls">
+        <div class="timer-box" id="timer">00:00</div>
+        <div id="status">Aguardando início...</div>
+        <p id="diffDisplay" style="color: #bdc3c7; font-size: 0.8rem;"></p>
+        <button onclick="location.reload()" style="background: #e67e22;">Reiniciar / Trocar Nível</button>
+    </div>
+
+    <div id="startModal" class="overlay">
+        <div class="modal-content">
+            <h2>DIFICULDADE REAL</h2>
+            <p>Agora a IA realmente pensa!</p>
+            <button onclick="startGame(1, 'Fácil')">Nível Fácil (Rápido)</button>
+            <button onclick="startGame(2, 'Normal')">Nível Normal (Equilibrado)</button>
+            <button onclick="startGame(3, 'Difícil')">Nível Difícil (Calculista)</button>
+        </div>
+    </div>
+
+    <div id="winModal" class="overlay" style="display:none">
+        <div class="modal-content">
+            <h2 id="winTitle">🎉 PARABÉNS!</h2>
+            <div id="modalText"></div>
+            <button onclick="location.reload()">Jogar de Novo</button>
+        </div>
+    </div>
+
+    <script>
+        const game = new Chess();
+        const boardEl = document.getElementById('board');
+        let selectedSquare = null;
+        let timerInterval = null;
+        let seconds = 0;
+        let difficultyDepth = 2;
+        let timerStarted = false;
+        let audioCtx;
+
+        const pieceValues = { p: 10, n: 30, b: 30, r: 50, q: 90, k: 900 };
+        const pieceEmojis = { k:'♚', q:'♛', r:'♜', b:'♝', n:'♞', p:'♟', K:'♔', Q:'♕', R:'♖', B:'♗', N:'♘', P:'♙' };
+
+        function initAudio() { if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+        function playMoveSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+        }
+
+        function startGame(level, label) {
+            difficultyDepth = level;
+            document.getElementById('startModal').style.display = 'none';
+            document.getElementById('diffDisplay').innerText = "Nível: " + label;
+            document.getElementById('status').innerText = "Sua vez (Brancas)";
+            initAudio();
+            renderBoard();
+        }
+
+        // --- MOTOR DE IA (MINIMAX COM ALPHA-BETA PRUNING) ---
+        function evaluateBoard(currentBoard) {
+            let total = 0;
+            const boardData = currentBoard.board();
+            for (let i = 0; i < 8; i++) {
+                for (let j = 0; j < 8; j++) {
+                    const piece = boardData[i][j];
+                    if (piece) {
+                        const val = pieceValues[piece.type];
+                        total += (piece.color === 'w' ? val : -val);
+                    }
+                }
+            }
+            return total;
+        }
+
+        function minimax(gameInstance, depth, alpha, beta, isMaximizing) {
+            if (depth === 0) return -evaluateBoard(gameInstance);
+
+            const moves = gameInstance.moves();
+            if (isMaximizing) {
+                let bestVal = -9999;
+                for (let move of moves) {
+                    gameInstance.move(move);
+                    bestVal = Math.max(bestVal, minimax(gameInstance, depth - 1, alpha, beta, !isMaximizing));
+                    gameInstance.undo();
+                    alpha = Math.max(alpha, bestVal);
+                    if (beta <= alpha) break;
+                }
+                return bestVal;
+            } else {
+                let bestVal = 9999;
+                for (let move of moves) {
+                    gameInstance.move(move);
+                    bestVal = Math.min(bestVal, minimax(gameInstance, depth - 1, alpha, beta, !isMaximizing));
+                    gameInstance.undo();
+                    beta = Math.min(beta, bestVal);
+                    if (beta <= alpha) break;
+                }
+                return bestVal;
+            }
+        }
+
+        function findBestMove() {
+            const moves = game.moves();
+            let bestMove = null;
+            let bestValue = -9999;
+
+            for (let move of moves) {
+                game.move(move);
+                // A IA quer maximizar o valor dela (pretas)
+                let boardValue = minimax(game, difficultyDepth - 1, -10000, 10000, false);
+                game.undo();
+                if (boardValue > bestValue) {
+                    bestValue = boardValue;
+                    bestMove = move;
+                }
+            }
+            return bestMove;
+        }
+
+        // --- INTERFACE E LOGICA ---
+        function renderBoard() {
+            boardEl.innerHTML = '';
+            const state = game.board();
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const sq = document.createElement('div');
+                    const name = String.fromCharCode(97+c) + (8-r);
+                    const p = state[r][c];
+                    sq.className = `square ${(r+c)%2===0?'clara':'escura'}`;
+                    sq.dataset.square = name;
+                    if (p) {
+                        const span = document.createElement('span');
+                        span.className = `piece ${p.color}`;
+                        span.innerText = pieceEmojis[p.color==='w'?p.type.toUpperCase():p.type.toLowerCase()];
+                        sq.appendChild(span);
+                    }
+                    sq.onclick = () => handleSquareClick(name);
+                    boardEl.appendChild(sq);
+                }
+            }
+        }
+
+        function handleSquareClick(name) {
+            if (game.game_over()) return;
+            if (selectedSquare === name) { selectedSquare = null; updateUI(); return; }
+
+            const move = game.move({ from: selectedSquare, to: name, promotion: 'q' });
+            if (move) {
+                if (!timerStarted) { startTimer(); timerStarted = true; }
+                playMoveSound();
+                selectedSquare = null;
+                updateUI();
+                document.getElementById('status').innerText = "IA pensando...";
+                setTimeout(() => {
+                    const aiMove = findBestMove();
+                    if (aiMove) {
+                        game.move(aiMove);
+                        playMoveSound();
+                    }
+                    updateUI();
+                    document.getElementById('status').innerText = "Sua vez";
+                }, 250);
+            } else {
+                const p = game.get(name);
+                if (p && p.color === 'w') { selectedSquare = name; updateUI(); }
+            }
+        }
+
+        function updateUI() {
+            renderBoard();
+            if (selectedSquare) document.querySelector(`[data-square="${selectedSquare}"]`).classList.add('selected');
+            checkStatus();
+        }
+
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                seconds++;
+                const m = Math.floor(seconds/60).toString().padStart(2,'0');
+                const s = (seconds%60).toString().padStart(2,'0');
+                document.getElementById('timer').innerText = `${m}:${s}`;
+            }, 1000);
+        }
+
+        function checkStatus() {
+            if (game.game_over()) {
+                clearInterval(timerInterval);
+                const winModal = document.getElementById('winModal');
+                const text = document.getElementById('modalText');
+                if (game.in_checkmate()) {
+                    if (game.turn() === 'b') {
+                        document.getElementById('winTitle').innerText = "🏆 VITÓRIA!";
+                        text.innerHTML = `<p>Você venceu a IA no nível ${difficultyDepth}!</p><p>Tempo: ${document.getElementById('timer').innerText}</p>`;
+                    } else {
+                        document.getElementById('winTitle').innerText = "💀 DERROTA";
+                        text.innerHTML = `<p>A IA te deu um xeque-mate!</p>`;
+                    }
+                } else {
+                    document.getElementById('winTitle').innerText = "🤝 EMPATE";
+                    text.innerHTML = `<p>O jogo terminou empatado.</p>`;
+                }
+                winModal.style.display = 'flex';
+            }
+        }
+    </script>
+</body>
+</html>
